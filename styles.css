@@ -476,7 +476,8 @@ body {
 .mem-frente {
     background: var(--card);
     border: 2px solid var(--borda);
-    font-size: 1.8rem;
+    font-size: 1rem;
+    font-weight: bold;
 }
 
 .mem-verso {
@@ -485,6 +486,10 @@ body {
     transform: rotateY(180deg);
     font-family: "Space Mono", monospace;
     color: #c4b5fd;
+}
+
+.mem-verso.longo {
+    font-size: 0.6rem;
 }
 
 .mem-verso.rosa {
@@ -506,15 +511,15 @@ body {
 }
 
 .caca-cell {
-    width: 34px;
-    height: 34px;
+    width: 28px;
+    height: 28px;
     display: flex;
     align-items: center;
     justify-content: center;
     background: var(--card);
     border-radius: 4px;
     font-family: "Space Mono", monospace;
-    font-size: 0.85rem;
+    font-size: 0.75rem;
     font-weight: 700;
     color: var(--texto);
     transition: background 0.1s;

@@ -440,15 +440,20 @@ function iniciarMemoria() {
   const grid = document.getElementById('memoria-grid');
   grid.innerHTML = '';
 
-  const cartas = [...paresMemoria, ...paresMemoria.map(p => ({ ...p, conceito: p.definicao, definicao: p.conceito }))];
+  const cartas = [];
+  paresMemoria.forEach(p => {
+    // Mostrar o termo (nome) nos cards de conceito em vez de um emoji
+    cartas.push({ termo: p.termo, conteudo: p.termo, tipo: 'conceito' });
+    cartas.push({ termo: p.termo, conteudo: p.definicao, tipo: 'definicao' });
+  });
   cartas.sort(() => Math.random() - 0.5);
 
   cartas.forEach((c, i) => {
     const card = document.createElement('div');
     card.className = 'mem-card';
     card.innerHTML = `
-      <div class="mem-frente">${c.conceito}</div>
-      <div class="mem-verso ${c.termo === 'CONSENTIMENTO' ? 'rosa' : ''}">${c.definicao}</div>
+      <div class="mem-frente">🃏</div>
+      <div class="mem-verso ${c.termo === 'CONSENTIMENTO' ? 'rosa' : ''}">${c.conteudo}</div>
     `;
     card.onclick = () => virarCarta(card, i);
     grid.appendChild(card);
@@ -507,10 +512,14 @@ function virarCarta(card, idx) {
 // CAÇA-PALAVRAS
 // =============================================
 let cacaGrid = [], cacaEncontradas = [], cacaSelecionadas = [];
+let isDraggingCaca = false;
+let startCellCaca = null;
 
 function iniciarCaca() {
   cacaEncontradas = [];
   cacaSelecionadas = [];
+  isDraggingCaca = false;
+  startCellCaca = null;
   progresso.caca = { encontradas: 0, concluido: false };
   salvarProgresso();
 
@@ -519,15 +528,15 @@ function iniciarCaca() {
   gridEl.innerHTML = '';
   listaEl.innerHTML = '';
 
-  // Gerar grid 10x10
-  cacaGrid = Array(10).fill().map(() => Array(10).fill(''));
+  // Gerar grid 15x15 para acomodar palavras longas (CONSENTIMENTO tem 13 letras)
+  cacaGrid = Array(15).fill().map(() => Array(15).fill(''));
   palavrasCaca.forEach(palavra => {
     let placed = false;
     let attempts = 0;
-    while (!placed && attempts < 100) {
+    while (!placed && attempts < 200) {
       const dir = Math.random() < 0.5 ? 'h' : 'v';
-      const row = Math.floor(Math.random() * 10);
-      const col = Math.floor(Math.random() * 10);
+      const row = Math.floor(Math.random() * 15);
+      const col = Math.floor(Math.random() * 15);
       if (podeColocar(palavra, row, col, dir)) {
         colocarPalavra(palavra, row, col, dir);
         placed = true;
@@ -537,22 +546,56 @@ function iniciarCaca() {
   });
 
   // Preencher vazios
-  for (let r = 0; r < 10; r++) {
-    for (let c = 0; c < 10; c++) {
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 15; c++) {
       if (!cacaGrid[r][c]) cacaGrid[r][c] = String.fromCharCode(65 + Math.floor(Math.random() * 26));
     }
   }
 
   // Render grid
-  for (let r = 0; r < 10; r++) {
-    for (let c = 0; c < 10; c++) {
+  gridEl.style.gridTemplateColumns = 'repeat(15, 1fr)';
+  for (let r = 0; r < 15; r++) {
+    for (let c = 0; c < 15; c++) {
       const cell = document.createElement('div');
       cell.className = 'caca-cell';
       cell.textContent = cacaGrid[r][c];
-      cell.onclick = () => selecionarCell(cell, r, c);
+      
+      // Eventos Mouse
+      cell.onmousedown = (e) => startDrag(cell, r, c, e);
+      cell.onmouseenter = (e) => dragEnter(cell, r, c, e);
+      cell.onmouseup = () => endDrag();
+      
+      // Eventos Touch (Mobile)
+      cell.addEventListener('touchstart', (e) => {
+        e.preventDefault();
+        startDrag(cell, r, c, e);
+      }, {passive: false});
+      
       gridEl.appendChild(cell);
     }
   }
+  
+  // Evento touchmove na grade toda para não perder o rastreio do dedo
+  gridEl.addEventListener('touchmove', e => {
+    if (!isDraggingCaca) return;
+    e.preventDefault();
+    const touch = e.touches[0];
+    const elem = document.elementFromPoint(touch.clientX, touch.clientY);
+    if (elem && elem.classList.contains('caca-cell')) {
+      const allCells = Array.from(gridEl.children);
+      const index = allCells.indexOf(elem);
+      if (index !== -1) {
+        const r = Math.floor(index / 15);
+        const c = index % 15;
+        dragEnter(elem, r, c, e);
+      }
+    }
+  }, {passive: false});
+  
+  gridEl.addEventListener('touchend', () => endDrag());
+
+  // Interromper drag se o mouse sair da tela ou clicar fora
+  document.addEventListener('mouseup', endDragMudaFora);
 
   // Render lista
   palavrasCaca.forEach(p => {
@@ -566,11 +609,16 @@ function iniciarCaca() {
   renderCaca();
 }
 
+function endDragMudaFora() {
+  if (isDraggingCaca) endDrag();
+}
+
 function podeColocar(palavra, row, col, dir) {
   for (let i = 0; i < palavra.length; i++) {
     const r = dir === 'v' ? row + i : row;
     const c = dir === 'h' ? col + i : col;
-    if (r >= 10 || c >= 10 || cacaGrid[r][c]) return false;
+    if (r >= 15 || c >= 15) return false;
+    if (cacaGrid[r][c] && cacaGrid[r][c] !== palavra[i]) return false; // Permite o cruzamento de palavras na mesma letra
   }
   return true;
 }
@@ -583,32 +631,78 @@ function colocarPalavra(palavra, row, col, dir) {
   }
 }
 
-function selecionarCell(cell, r, c) {
-  if (cell.classList.contains('encontrada')) return;
-
-  if (cacaSelecionadas.length > 0) {
-    const last = cacaSelecionadas[cacaSelecionadas.length - 1];
-    if (Math.abs(last.r - r) > 1 || Math.abs(last.c - c) > 1) {
-      limparSelecao();
-      cacaSelecionadas = [{ r, c, cell }];
-      cell.classList.add('selecionada');
-      return;
-    }
-  }
-
+function startDrag(cell, r, c, e) {
+  if (e && e.type === 'mousedown' && e.button !== 0) return; // apenas click esquerdo
+  isDraggingCaca = true;
+  startCellCaca = { r, c, cell };
+  limparSelecao();
   cacaSelecionadas.push({ r, c, cell });
   cell.classList.add('selecionada');
+}
+
+function dragEnter(cell, r, c, e) {
+  if (!isDraggingCaca || !startCellCaca) return;
+  
+  const r0 = startCellCaca.r;
+  const c0 = startCellCaca.c;
+  
+  // Limpar a seleção anterior enquanto arrasta
+  cacaSelecionadas.forEach(s => s.cell.classList.remove('selecionada'));
+  cacaSelecionadas = [];
+  
+  const dr = r - r0;
+  const dc = c - c0;
+  
+  const steps = Math.max(Math.abs(dr), Math.abs(dc));
+  if (steps === 0) {
+    cacaSelecionadas.push(startCellCaca);
+    startCellCaca.cell.classList.add('selecionada');
+    return;
+  }
+  
+  // Apenas retas perfeitas (horizontal, vertical, diagonal)
+  if (Math.abs(dr) !== Math.abs(dc) && dr !== 0 && dc !== 0) {
+    cacaSelecionadas.push(startCellCaca);
+    startCellCaca.cell.classList.add('selecionada');
+    return;
+  }
+  
+  const stepR = dr / steps;
+  const stepC = dc / steps;
+  
+  const gridCells = document.getElementById('caca-grid').children;
+  
+  for (let i = 0; i <= steps; i++) {
+    const curR = r0 + i * stepR;
+    const curC = c0 + i * stepC;
+    const curCell = gridCells[curR * 15 + curC];
+    
+    if (curCell) {
+      cacaSelecionadas.push({ r: curR, c: curC, cell: curCell });
+      curCell.classList.add('selecionada');
+    }
+  }
+}
+
+function endDrag() {
+  if (!isDraggingCaca) return;
+  isDraggingCaca = false;
+  
+  if (cacaSelecionadas.length === 0) return;
 
   const palavra = cacaSelecionadas.map(s => cacaGrid[s.r][s.c]).join('');
   const palavraRev = palavra.split('').reverse().join('');
 
   if (palavrasCaca.includes(palavra) || palavrasCaca.includes(palavraRev)) {
-    cacaEncontradas.push(palavra.includes(palavraRev) ? palavraRev : palavra);
-    cacaSelecionadas.forEach(s => s.cell.classList.add('encontrada'));
-    atualizarLista();
-  } else if (cacaSelecionadas.length > 1) {
-    setTimeout(limparSelecao, 500);
+    const encontrada = palavrasCaca.includes(palavra) ? palavra : palavraRev;
+    if (!cacaEncontradas.includes(encontrada)) {
+      cacaEncontradas.push(encontrada);
+      cacaSelecionadas.forEach(s => s.cell.classList.add('encontrada'));
+      atualizarLista();
+    }
   }
+  
+  limparSelecao();
 }
 
 function limparSelecao() {
